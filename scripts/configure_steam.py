@@ -16,10 +16,42 @@ DEFAULT_LAUNCH_OPTS = (
 )
 
 
-def detect_best_runner(steam_dir: pathlib.Path) -> str | None:
+def runner_supports_d3dmetal(
+    target_home: pathlib.Path, compat_dir: pathlib.Path, runner_name: str
+) -> bool:
+    runner_dir = compat_dir / runner_name
+    if not runner_dir.is_dir():
+        return False
+    if runner_name.startswith("notproton-fex-rosetta-") or runner_name.startswith("notproton-26"):
+        return True
+    if runner_name.startswith("notproton-fex-"):
+        build_file = runner_dir / "build"
+        if build_file.is_file():
+            build = build_file.read_text(encoding="utf-8", errors="ignore").strip()
+            arm64_gptk = (
+                target_home
+                / "Library/Application Support/notproton/runners"
+                / f"crossover-{build}"
+                / "CrossOver/lib/apple_gptk/wine/aarch64-unix"
+            )
+            return arm64_gptk.is_dir()
+    return False
+
+
+def detect_best_runner(target_home: pathlib.Path, steam_dir: pathlib.Path) -> str | None:
     compat_dir = steam_dir / "compatibilitytools.d"
     if not compat_dir.is_dir():
         return None
+    fex_arm64 = sorted(
+        (
+            p.name
+            for p in compat_dir.glob("notproton-fex-[0-9]*")
+            if runner_supports_d3dmetal(target_home, compat_dir, p.name)
+        ),
+        reverse=True,
+    )
+    if fex_arm64:
+        return fex_arm64[0]
     rosetta_4x = sorted(
         (p.name for p in compat_dir.glob("notproton-fex-rosetta-*") if p.is_dir()),
         reverse=True,
@@ -159,9 +191,12 @@ def patch_localconfig(vdf_path: pathlib.Path, enable: bool) -> list[str]:
     return touched
 
 
-def patch_compat_mapping(config_vdf: pathlib.Path, runner: str) -> list[str]:
+def patch_compat_mapping(
+    target_home: pathlib.Path, steam_dir: pathlib.Path, config_vdf: pathlib.Path, runner: str
+) -> list[str]:
     if not config_vdf.is_file():
         return []
+    compat_dir = steam_dir / "compatibilitytools.d"
     text = config_vdf.read_text(encoding="utf-8", errors="surrogateescape")
     orig = text
     touched: list[str] = []
@@ -174,10 +209,15 @@ def patch_compat_mapping(config_vdf: pathlib.Path, runner: str) -> list[str]:
         block = text[open_idx:close_idx]
         name_re = re.compile(r'^([ \t]*"name"[ \t]*")([^"]*)(")', re.MULTILINE)
         m = name_re.search(block)
-        if m and m.group(2) != runner:
-            block = block[: m.start(2)] + runner + block[m.end(2) :]
-            text = text[:open_idx] + block + text[close_idx:]
-            touched.append(appid)
+        if m:
+            cur_runner = m.group(2)
+            # Preserve the user's explicit runner choice if it already supports D3DMetal
+            if cur_runner and runner_supports_d3dmetal(target_home, compat_dir, cur_runner):
+                continue
+            if cur_runner != runner:
+                block = block[: m.start(2)] + runner + block[m.end(2) :]
+                text = text[:open_idx] + block + text[close_idx:]
+                touched.append(appid)
 
     if text != orig:
         backup_once(config_vdf)
@@ -194,15 +234,15 @@ def main() -> int:
         return 0
 
     enable = mode != "disable"
-    runner = detect_best_runner(steam_dir) if enable else None
+    runner = detect_best_runner(target_home, steam_dir) if enable else None
 
     all_apps: set[str] = set()
     for vdf_str in glob.glob(str(steam_dir / "userdata/*/config/localconfig.vdf")):
         all_apps.update(patch_localconfig(pathlib.Path(vdf_str), enable=enable))
 
     mapped: list[str] = []
-    if enable and runner and runner.startswith("notproton-fex-rosetta-"):
-        mapped = patch_compat_mapping(steam_dir / "config/config.vdf", runner)
+    if enable and runner and runner.startswith("notproton-fex-"):
+        mapped = patch_compat_mapping(target_home, steam_dir, steam_dir / "config/config.vdf", runner)
 
     if enable:
         if all_apps or mapped:

@@ -2,7 +2,7 @@
 
 Lightweight, Denuvo-safe in-memory compatibility bridge for running next-generation **Capcom RE Engine** DirectX 12 games (such as **PRAGMATA / PRAGMATA SKETCHBOOK** and **Resident Evil Requiem**) on **Apple M1-series Macs** (`Apple7` GPU family: M1, M1 Pro, M1 Max, M1 Ultra) using **Apple D3DMetal 3.0+ / 4.0b3+** via **CrossOver 26.3+** and **NotProton**.
 
-> **Zero On-Disk Modifications:** Operates strictly in memory on the macOS host side (`DYLD_INSERT_LIBRARIES` into Wine). No game executables, `.pak` files, or Windows `.dll` files are modified or replaced—preserving Steam file integrity and avoiding anti-tamper (Denuvo) faults.
+> **Zero On-Disk Modifications:** Operates strictly in memory on the macOS host side (`DYLD_INSERT_LIBRARIES` under Rosetta / CrossOver 26.3, or NotProton's `npload.so` `NOTPROTON_PLUGIN_LIBS` loader under native ARM64 FEX / CrossArch). No game executables, `.pak` files, or Windows `.dll` files are modified or replaced—preserving Steam file integrity and avoiding anti-tamper (Denuvo) faults.
 
 ---
 
@@ -38,9 +38,9 @@ flowchart LR
   Game --> Wine --> Hook --> D3DM
 ```
 
-When `D3DMetal.framework` is loaded into the macOS Wine host process, `d3dmetal-apple7.dylib` automatically detects the D3DMetal ABI generation and hooks `ID3D12Device::CheckFeatureSupport` in memory:
+When `D3DMetal.framework` is loaded into the macOS Wine host process (`x86_64` under Rosetta/CrossOver 26.3, or native `arm64` under CrossOver 27+ ARM64 FEX / CrossArch), the universal (`x86_64` + `arm64`) `d3dmetal-apple7.dylib` automatically detects the D3DMetal ABI generation and hooks `ID3D12Device::CheckFeatureSupport` in memory:
 
-* **D3DMetal 4.x (CrossOver 27+):** Resolves `D3D12Device_GetVTable()`, `D3D12Device_GetUnpackTable()`, and `D3D12Device_GetVTableSize()`, hooking **slot `13`** across both the `ms_abi` COM vtable and Wine's `sysv_abi` unpack table.
+* **D3DMetal 4.x (CrossOver 27+ — both ARM64 FEX/CrossArch & Rosetta):** Resolves `D3D12Device_GetVTable()`, `D3D12Device_GetUnpackTable()`, and `D3D12Device_GetVTableSize()`, hooking **slot `13`** across both the COM vtable (`ms_abi` on `x86_64`, `x18`-TEB-preserving AAPCS64 trampoline on `arm64`) and Wine's Unix unpack table.
 * **D3DMetal 3.x (CrossOver 26.3):** Resolves `_ZTV11D3D12Device` and `_ZN11D3D12Device19CheckFeatureSupportE13D3D12_FEATUREPvj`, patching the direct `ms_abi` C++ vtable entry (`_ZTV11D3D12Device[20]`).
 
 Once armed, the hook:
@@ -55,17 +55,18 @@ Once armed, the hook:
 
 The bridge natively supports both **CrossOver 26.3** and **CrossOver 27+ (Preview)** by detecting the underlying `D3DMetal.framework` symbol layout at load time:
 
-| Feature / Capability on Apple7 (M1) | CrossOver 26.3 (`D3DMetal 3.0`) | CrossOver 27+ (`D3DMetal 4.0b3+`) |
-| :--- | :--- | :--- |
-| **Hook Mechanism** | `_ZTV11D3D12Device[20]` (`ms_abi` C++ vtable) | `D3D12Device_GetVTable` & `D3D12Device_GetUnpackTable` (slot `13`) |
-| **`OPTIONS11` (`Query 40`) & `Query 54` Bridge** | Supported (`EXIT=0` verified) | Supported (`EXIT=0` verified) |
-| **Highest Shader Model** | `0x66` (Shader Model 6.6) | `0x68` (Shader Model 6.8) |
-| **ICB Mesh Shader Emulation (`Tier 1`)** | Supported | Supported |
-| **Enhanced Barriers (`OPTIONS12`)** | No | Yes |
-| **Native Metal 4 Backend** | No (Metal 3) | Yes (Metal 4 on macOS 26+/27+) |
-| **In-Game Video Playback Stability** | May require `d3dmetal-notifier` fix on video start | Fixed upstream in `D3DMetal 4.0b3+` |
+| Feature / Capability on Apple7 (M1) | CrossOver 26.3 (`D3DMetal 3.0`) | CrossOver 27+ Rosetta (`D3DMetal 4.0b3+`) | CrossOver 27+ ARM64 FEX (`D3DMetal 4.0b4+`) |
+| :--- | :--- | :--- | :--- |
+| **Host Wine Architecture** | `x86_64` (Rosetta 2) | `x86_64` (Rosetta 2) | Native `arm64` (`aarch64-unix` + FEX / CrossArch) |
+| **Hook Mechanism** | `_ZTV11D3D12Device[20]` (`ms_abi`) | `GetVTable` & `GetUnpackTable` (slot `13`, `x86_64`) | `GetVTable` (`x18`-safe) & `GetUnpackTable` (slot `13`, `arm64`) |
+| **`OPTIONS11` (`Query 40`) & `Query 54` Bridge** | Supported (`EXIT=0` verified) | Supported (`EXIT=0` verified) | Supported (`EXIT=0` verified) |
+| **Highest Shader Model** | `0x66` (Shader Model 6.6) | `0x68` (Shader Model 6.8) | `0x68` (Shader Model 6.8) |
+| **ICB Mesh Shader Emulation (`Tier 1`)** | Supported | Supported | Supported |
+| **Enhanced Barriers (`OPTIONS12`)** | No | Yes | Yes |
+| **Native Metal 4 Backend** | No (Metal 3) | Yes (Metal 4 on macOS 26+/27+) | Yes (Metal 4 on macOS 26+/27+) |
+| **In-Game Video Playback Stability** | May require `d3dmetal-notifier` fix on video start | Fixed upstream in `D3DMetal 4.0b3+` | Fixed upstream in `D3DMetal 4.0b4+` |
 
-> **Recommendation:** While the bridge arms and passes RE Engine's D3D12 startup checks on **CrossOver 26.3**, **CrossOver 27+ (`D3DMetal 4.0b3+`)** is strongly recommended for late-2026+ RE Engine titles due to Shader Model 6.8, Enhanced Barriers, Metal 4 command queue optimizations, and built-in Media Foundation video crash fixes.
+> **Recommendation:** **CrossOver Preview `20261211+` (`41428+`, `D3DMetal 4.0b4+`)** supports both **ARM64 - FEX** (`notproton-fex-41428+`) and **ARM64 - Rosetta** (`notproton-fex-rosetta-41428+`) natively with this bridge. On earlier CrossOver Preview builds (`20261015` / `41073`) where `D3DMetal` lacked an `arm64` slice, use the `Rosetta` runner (`notproton-fex-rosetta-41073`).
 
 ---
 
@@ -73,15 +74,15 @@ The bridge natively supports both **CrossOver 26.3** and **CrossOver 27+ (Previe
 
 | Steam AppID | Title | Engine | Runner | Status on M1 Series (`Apple7`) |
 | :--- | :--- | :--- | :--- | :--- |
-| `4003800` / `3357650` | **PRAGMATA / PRAGMATA SKETCHBOOK - DEMO** | Capcom RE Engine (DX12 Agility SDK) | `notproton-fex-rosetta-41073` (`D3DMetal 4.0b3`) | Launches cleanly and runs in full 3D gameplay |
-| `3764200` | **Resident Evil Requiem** | Capcom RE Engine (DX12 Agility SDK) | `notproton-fex-rosetta-41073` (`D3DMetal 4.0b3`) | Launches cleanly and runs in full 3D gameplay |
+| `4003800` / `3357650` | **PRAGMATA / PRAGMATA SKETCHBOOK - DEMO** | Capcom RE Engine (DX12 Agility SDK) | `notproton-fex-41428` / `notproton-fex-rosetta-*` (`D3DMetal 4.0b3+`) | Launches cleanly and runs in full 3D gameplay |
+| `3764200` | **Resident Evil Requiem** | Capcom RE Engine (DX12 Agility SDK) | `notproton-fex-41428` / `notproton-fex-rosetta-*` (`D3DMetal 4.0b3+`) | Launches cleanly and runs in full 3D gameplay |
 
 ---
 
 ## Prerequisites
 
 * **macOS 15.0+** on Apple Silicon (M1 / M1 Pro / M1 Max / M1 Ultra)
-* **CrossOver 26.3 (`D3DMetal 3.0`)** or **CrossOver Preview 27+ (`D3DMetal 4.0b3+`, recommended)** paired with **NotProton** (`notproton-26.3` or `notproton-fex-rosetta-*`)
+* **CrossOver 26.3 (`D3DMetal 3.0`)** or **CrossOver Preview 27+ (`D3DMetal 4.0b3+`, recommended)** paired with **NotProton** (`notproton-fex-*` on `20261211+` / `41428+`, `notproton-fex-rosetta-*`, or `notproton-26.3`)
 * *(Only when building from source)*: **Xcode Command Line Tools** (`clang++`, `codesign`) — prebuilt `.pkg` and `.zip` releases require **no compiler**.
 
 ---
@@ -93,7 +94,7 @@ The installer automatically deploys `d3dmetal-apple7.dylib` + `87-d3dmetal-apple
 ### Option 1: Native macOS `.pkg` Installer (Recommended for End Users)
 1. Download **`RE-Engine-Apple7-Bridge.pkg`** from the latest **GitHub Release**.
 2. Double-click `RE-Engine-Apple7-Bridge.pkg` (or right-click -> **Open** if Gatekeeper prompts) and complete the standard macOS Installer wizard.
-3. In Steam, open the game's **Properties -> Compatibility**, select a NotProton runner shipping **D3DMetal 4.0b3+** (e.g. `notproton-fex-rosetta-41073`), and make sure the **RE Engine / D3DMetal Apple7 (M1) Bridge** toggle is enabled.
+3. In Steam, open the game's **Properties -> Compatibility**, select a NotProton runner shipping **D3DMetal 4.0b3+** (e.g. `CrossOver 2026 12 11-ARM64 - FEX` or `Rosetta`), and make sure the **RE Engine / D3DMetal Apple7 (M1) Bridge** toggle is enabled.
 
 ### Option 2: Finder Double-Click (`Install.command`)
 1. Download and extract **`RE-Engine-Apple7-Bridge-macOS.zip`** from Releases (or clone this repository).

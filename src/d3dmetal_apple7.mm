@@ -41,7 +41,7 @@ void LogMsg(const char *fmt, ...) {
   std::fflush(g_log_file);
 }
 
-#if defined(__x86_64__)
+#if defined(__x86_64__) || defined(__aarch64__)
 
 pthread_mutex_t g_hook_mutex = PTHREAD_MUTEX_INITIALIZER;
 bool g_d3dmetal_hooked = false;
@@ -74,10 +74,15 @@ int32_t PatchFeatureResult(uint32_t feature, void *data, uint32_t size, int32_t 
   return hr;
 }
 
+#if defined(__x86_64__)
 using PFN_CheckFeatureSupport_MS =
     int32_t(__attribute__((ms_abi)) *)(void *self, uint32_t feature, void *data, uint32_t size);
+#else
+using PFN_CheckFeatureSupport_MS =
+    int32_t (*)(void *self, uint32_t feature, void *data, uint32_t size);
+#endif
 
-// Matches D3D12Device_CheckFeatureSupport_params in D3DMetal (x86_64):
+// Matches D3D12Device_CheckFeatureSupport_params in D3DMetal (x86_64 & arm64):
 //   +0x00: void *this_ptr
 //   +0x08: uint32_t feature (padded to 0x10)
 //   +0x10: void *data
@@ -97,11 +102,40 @@ using PFN_CheckFeatureSupport_Unpack = int32_t (*)(CheckFeatureSupportUnpackPara
 PFN_CheckFeatureSupport_MS g_orig_vt_check = nullptr;
 PFN_CheckFeatureSupport_Unpack g_orig_ut_check = nullptr;
 
+#if defined(__x86_64__)
 int32_t __attribute__((ms_abi)) HookedVTableCheckFeatureSupport(
     void *self, uint32_t feature, void *data, uint32_t size) {
   int32_t hr = g_orig_vt_check ? g_orig_vt_check(self, feature, data, size) : -2147024809;
   return PatchFeatureResult(feature, data, size, hr);
 }
+#elif defined(__aarch64__)
+// Preserve x18 (Windows/Wine ARM64 TEB register) across the COM vtable hook,
+// matching Apple's ID3D12Device15_CheckFeatureSupport wrapper in D3DMetal 4.x.
+__attribute__((used, noinline)) static int32_t
+HookedVTableCheckFeatureSupportArm64Impl(void *self, uint32_t feature, void *data,
+                                         uint32_t size) asm("_d3dm_apple7_vt_impl");
+static int32_t HookedVTableCheckFeatureSupportArm64Impl(void *self, uint32_t feature, void *data,
+                                                        uint32_t size) {
+  int32_t hr = g_orig_vt_check ? g_orig_vt_check(self, feature, data, size) : -2147024809;
+  return PatchFeatureResult(feature, data, size, hr);
+}
+
+extern "C" int32_t HookedVTableCheckFeatureSupport(
+    void *self, uint32_t feature, void *data, uint32_t size) asm("_d3dm_apple7_vt_hook");
+
+__asm__(
+    ".text\n"
+    ".private_extern _d3dm_apple7_vt_hook\n"
+    ".p2align 2\n"
+    "_d3dm_apple7_vt_hook:\n"
+    "  str x18, [sp, #-32]!\n"
+    "  stp x29, x30, [sp, #16]\n"
+    "  add x29, sp, #16\n"
+    "  bl _d3dm_apple7_vt_impl\n"
+    "  ldp x29, x30, [sp, #16]\n"
+    "  ldr x18, [sp], #32\n"
+    "  ret\n");
+#endif
 
 int32_t HookedUnpackCheckFeatureSupport(CheckFeatureSupportUnpackParams *params) {
   int32_t status = g_orig_ut_check ? g_orig_ut_check(params) : 0;
@@ -112,11 +146,13 @@ int32_t HookedUnpackCheckFeatureSupport(CheckFeatureSupportUnpackParams *params)
 }
 
 bool MakeSlotWritable(void **slot_addr) {
-  vm_address_t page = reinterpret_cast<vm_address_t>(slot_addr) & ~(vm_address_t)(PAGE_SIZE - 1);
-  kern_return_t kr = vm_protect(mach_task_self(), page, PAGE_SIZE, FALSE,
+  vm_address_t addr = reinterpret_cast<vm_address_t>(slot_addr);
+  vm_address_t page = trunc_page(addr);
+  vm_size_t len = round_page(addr + sizeof(void *)) - page;
+  kern_return_t kr = vm_protect(mach_task_self(), page, len, FALSE,
                                 VM_PROT_READ | VM_PROT_WRITE);
   if (kr != KERN_SUCCESS) {
-    kr = vm_protect(mach_task_self(), page, PAGE_SIZE, FALSE,
+    kr = vm_protect(mach_task_self(), page, len, FALSE,
                     VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY);
   }
   return kr == KERN_SUCCESS;
@@ -216,7 +252,7 @@ void OnImageAdded(const struct mach_header * /*mh*/, intptr_t /*slide*/) {
   }
 }
 
-#endif // defined(__x86_64__)
+#endif // defined(__x86_64__) || defined(__aarch64__)
 
 // Monitor Metal compute/render PSO compilation errors if logging is enabled.
 static IMP g_orig_newComputeSync = nullptr;
@@ -272,10 +308,17 @@ __attribute__((constructor)) void D3DMetalApple7Init() {
   if (logEnv && std::strcmp(logEnv, "1") == 0) {
     g_log_enabled = true;
     g_log_file = std::fopen("/tmp/d3dmetal-apple7.log", "a");
-    LogMsg("[d3dmetal-apple7] Loaded into pid=%d prog=%s", getpid(), getprogname());
+#if defined(__aarch64__)
+    constexpr const char *kArch = "arm64";
+#elif defined(__x86_64__)
+    constexpr const char *kArch = "x86_64";
+#else
+    constexpr const char *kArch = "unknown";
+#endif
+    LogMsg("[d3dmetal-apple7] Loaded into pid=%d prog=%s arch=%s", getpid(), getprogname(), kArch);
   }
 
-#if defined(__x86_64__)
+#if defined(__x86_64__) || defined(__aarch64__)
   _dyld_register_func_for_add_image(OnImageAdded);
 #endif
   HookMetalErrorLogger();
