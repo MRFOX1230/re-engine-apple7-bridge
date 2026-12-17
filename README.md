@@ -93,10 +93,12 @@ The installer automatically deploys `d3dmetal-apple7.dylib` + `87-d3dmetal-apple
 ### Option 1: Native macOS `.pkg` Installer (Recommended for End Users)
 1. Download **`RE-Engine-Apple7-Bridge.pkg`** from the latest **GitHub Release**.
 2. Double-click `RE-Engine-Apple7-Bridge.pkg` (or right-click -> **Open** if Gatekeeper prompts) and complete the standard macOS Installer wizard.
+3. In Steam, open the game's **Properties -> Compatibility**, select a NotProton runner shipping **D3DMetal 4.0b3+** (e.g. `notproton-fex-rosetta-41073`), and make sure the **RE Engine / D3DMetal Apple7 (M1) Bridge** toggle is enabled.
 
 ### Option 2: Finder Double-Click (`Install.command`)
 1. Download and extract **`RE-Engine-Apple7-Bridge-macOS.zip`** from Releases (or clone this repository).
 2. Double-click **`Install.command`** in Finder and click **Install** in the confirmation dialog.
+3. In Steam, open the game's **Properties -> Compatibility** and verify that the **RE Engine / D3DMetal Apple7 (M1) Bridge** toggle is turned on.
 
 ---
 
