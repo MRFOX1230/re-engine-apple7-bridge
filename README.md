@@ -1,0 +1,159 @@
+# RE Engine Apple7 (M1) D3DMetal Bridge
+
+Lightweight, Denuvo-safe in-memory compatibility bridge for running next-generation **Capcom RE Engine** DirectX 12 games (such as **PRAGMATA / PRAGMATA SKETCHBOOK** and **Resident Evil Requiem**) on **Apple M1-series Macs** (`Apple7` GPU family: M1, M1 Pro, M1 Max, M1 Ultra) using **Apple D3DMetal 3.0+ / 4.0b3+** via **CrossOver 26.3+** and **NotProton**.
+
+> **Zero On-Disk Modifications:** Operates strictly in memory on the macOS host side (`DYLD_INSERT_LIBRARIES` into Wine). No game executables, `.pak` files, or Windows `.dll` files are modified or replaced—preserving Steam file integrity and avoiding anti-tamper (Denuvo) faults.
+
+---
+
+## Why Next-Gen RE Engine Aborts on Apple M1
+
+Modern Capcom RE Engine builds ship with the DirectX 12 Agility SDK (`D3D12Core.dll`) and perform strict startup capability checks via `ID3D12Device::CheckFeatureSupport`:
+
+1. **What `D3DMetal 4.0b3+` already supports on M1 (`Apple7`):**
+   * `HighestShaderModel = 0x68` (Shader Model 6.8)
+   * Indirect Command Buffer (ICB) `MeshShaderTier = D3D12_MESH_SHADER_TIER_1`
+   * `D3D12_FEATURE_D3D12_OPTIONS9` (`Feature = 37`): `AtomicInt64OnTypedResourceSupported = 1` and `AtomicInt64OnGroupSharedSupported = 1`
+2. **What still blocks startup on M1 (`Apple7`):**
+   * **`D3D12_FEATURE_D3D12_OPTIONS11` (`Feature = 40`):** Because M1 lacks native hardware 64-bit buffer atomics (introduced in Apple8 / M2+), `D3DMetal` reports `AtomicInt64OnDescriptorHeapResourceSupported = 0`. RE Engine treats this flag as a hard startup requirement and immediately terminates with:
+     ```text
+     RE ENGINE - Aborted
+     Unsupported graphics card.
+     AMD Compatibility Mode is not supported
+     AtomicInt64OnDescriptorHeapResourceSupported.
+     ```
+   * **Newer Agility SDK Queries (`Feature = 48..64`, e.g. `54`):** Unhandled queries return `E_INVALIDARG` (`0x80070057`).
+
+---
+
+## How the Bridge Works
+
+```mermaid
+flowchart LR
+  Game["RE Engine Game (x86_64 PE)\n+ D3D12 Agility SDK + Denuvo"]
+  Wine["Wine / CrossOver d3d12.dll\n(Unix Call Boundary)"]
+  Hook["d3dmetal-apple7.dylib\n(Auto-detected 3.x / 4.x VTable Hook)"]
+  D3DM["D3DMetal.framework 3.0 / 4.0b3+\n(Metal 3 / Metal 4 Backend on Apple7)"]
+
+  Game --> Wine --> Hook --> D3DM
+```
+
+When `D3DMetal.framework` is loaded into the macOS Wine host process, `d3dmetal-apple7.dylib` automatically detects the D3DMetal ABI generation and hooks `ID3D12Device::CheckFeatureSupport` in memory:
+
+* **D3DMetal 4.x (CrossOver 27+):** Resolves `D3D12Device_GetVTable()`, `D3D12Device_GetUnpackTable()`, and `D3D12Device_GetVTableSize()`, hooking **slot `13`** across both the `ms_abi` COM vtable and Wine's `sysv_abi` unpack table.
+* **D3DMetal 3.x (CrossOver 26.3):** Resolves `_ZTV11D3D12Device` and `_ZN11D3D12Device19CheckFeatureSupportE13D3D12_FEATUREPvj`, patching the direct `ms_abi` C++ vtable entry (`_ZTV11D3D12Device[20]`).
+
+Once armed, the hook:
+
+* Forces `AtomicInt64OnDescriptorHeapResourceSupported = 1` on `D3D12_FEATURE_D3D12_OPTIONS11` (`Feature = 40`).
+* Ensures `AtomicInt64OnTypedResourceSupported = 1` and `AtomicInt64OnGroupSharedSupported = 1` on `D3D12_FEATURE_D3D12_OPTIONS9` (`Feature = 37`).
+* Zero-fills `pFeatureSupportData` and returns `S_OK` for newer unhandled Agility SDK queries (`Feature = 48..64`, including `54`).
+
+---
+
+## CrossOver 26.3 vs. CrossOver 27+ Compatibility
+
+The bridge natively supports both **CrossOver 26.3** and **CrossOver 27+ (Preview)** by detecting the underlying `D3DMetal.framework` symbol layout at load time:
+
+| Feature / Capability on Apple7 (M1) | CrossOver 26.3 (`D3DMetal 3.0`) | CrossOver 27+ (`D3DMetal 4.0b3+`) |
+| :--- | :--- | :--- |
+| **Hook Mechanism** | `_ZTV11D3D12Device[20]` (`ms_abi` C++ vtable) | `D3D12Device_GetVTable` & `D3D12Device_GetUnpackTable` (slot `13`) |
+| **`OPTIONS11` (`Query 40`) & `Query 54` Bridge** | Supported (`EXIT=0` verified) | Supported (`EXIT=0` verified) |
+| **Highest Shader Model** | `0x66` (Shader Model 6.6) | `0x68` (Shader Model 6.8) |
+| **ICB Mesh Shader Emulation (`Tier 1`)** | Supported | Supported |
+| **Enhanced Barriers (`OPTIONS12`)** | No | Yes |
+| **Native Metal 4 Backend** | No (Metal 3) | Yes (Metal 4 on macOS 26+/27+) |
+| **In-Game Video Playback Stability** | May require `d3dmetal-notifier` fix on video start | Fixed upstream in `D3DMetal 4.0b3+` |
+
+> **Recommendation:** While the bridge arms and passes RE Engine's D3D12 startup checks on **CrossOver 26.3**, **CrossOver 27+ (`D3DMetal 4.0b3+`)** is strongly recommended for late-2026+ RE Engine titles due to Shader Model 6.8, Enhanced Barriers, Metal 4 command queue optimizations, and built-in Media Foundation video crash fixes.
+
+---
+
+## Verified Titles
+
+| Steam AppID | Title | Engine | Runner | Status on M1 Series (`Apple7`) |
+| :--- | :--- | :--- | :--- | :--- |
+| `4003800` / `3357650` | **PRAGMATA / PRAGMATA SKETCHBOOK - DEMO** | Capcom RE Engine (DX12 Agility SDK) | `notproton-fex-rosetta-41073` (`D3DMetal 4.0b3`) | Launches cleanly and runs in full 3D gameplay |
+| `3764200` | **Resident Evil Requiem** | Capcom RE Engine (DX12 Agility SDK) | `notproton-fex-rosetta-41073` (`D3DMetal 4.0b3`) | Launches cleanly and runs in full 3D gameplay |
+
+---
+
+## Prerequisites
+
+* **macOS 15.0+** on Apple Silicon (M1 / M1 Pro / M1 Max / M1 Ultra)
+* **Xcode Command Line Tools** (`clang++`, `codesign`) — no third-party compilers required
+* **CrossOver 26.3 (`D3DMetal 3.0`)** or **CrossOver Preview 27+ (`D3DMetal 4.0b3+`, recommended)** paired with **NotProton** (`notproton-26.3` or `notproton-fex-rosetta-*`)
+  * *Note:* While the `CheckFeatureSupport` bridge works on both CrossOver 26.3 (`D3DMetal 3.0`, Shader Model 6.6) and CrossOver 27+ (`D3DMetal 4.0b3+`, Shader Model 6.8 + Metal 4 backend), `D3DMetal 4.0b3+` is strongly recommended for newer RE Engine titles due to native Enhanced Barriers, Metal 4 optimizations, and upstream Media Foundation video stability fixes.
+
+---
+
+## Build & Installation
+
+### Automatic NotProton Install
+Compiles the universal (`x86_64` + `arm64`) `d3dmetal-apple7.dylib` and installs the NotProton plugin configuration into `~/Library/Application Support/notproton/plugins`:
+
+```bash
+make install
+```
+
+Restart **Steam** after installing. In Steam, select a runner shipping **D3DMetal 4.0b3+** (e.g. `notproton-fex-rosetta-41073`) and enable the **RE Engine / D3DMetal Apple7 (M1) Bridge** toggle—or set the launch options manually:
+
+```bash
+NOTPROTON_D3DMETAL_APPLE7=1 WINEMSYNC=1 D3DM_ENABLE_METALFX=1 CX_GRAPHICS_BACKEND=d3dmetal %command%
+```
+
+### Standalone CrossOver / Wine Usage (Without NotProton)
+You can also inject `build/d3dmetal-apple7.dylib` directly when launching Wine with `D3DMetal`:
+
+```bash
+make all
+DYLD_INSERT_LIBRARIES="/path/to/build/d3dmetal-apple7.dylib" CX_GRAPHICS_BACKEND=d3dmetal wine PRAGMATA_SKETCHBOOK.exe
+```
+
+---
+
+## Environment Variables
+
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `NOTPROTON_D3DMETAL_APPLE7=1` | `0` | Activates the NotProton plugin (`87-d3dmetal-apple7.conf`) for the target game. |
+| `D3DM_APPLE7_LOG=1` | `0` | Enables diagnostic logging (hook activation, spoofed feature queries, and any failed Metal compute PSO compilations) to `/tmp/d3dmetal-apple7.log`. |
+
+---
+
+## In-Game Recommendations (RE Engine on M1)
+
+* **HDR / Brightness:** RE Engine's HDR calibration on macOS EDR displays can overexpose bright indoor scenes (such as the white lunar chamber in *Pragmata Sketchbook*). Disable HDR or lower brightness/gamma in Display Options if highlights look washed out.
+* **Upscaling:** Enable **FSR 3 (Quality / Balanced)** in Graphics Options to reduce GPU load on M1-series chips.
+* **Ray Tracing:** Keep **Ray Tracing OFF** on Apple7 GPUs.
+
+---
+
+## Uninstallation
+
+```bash
+make uninstall
+```
+
+---
+
+## Repository Structure
+
+```text
+.
+├── .github/workflows/build.yml          # macOS CI workflow (builds & verifies universal dylib)
+├── LICENSE                              # MIT License
+├── Makefile                             # Zero-dependency Xcode Clang universal Mach-O build
+├── README.md                            # Documentation
+├── notproton/plugins/
+│   └── 87-d3dmetal-apple7.conf          # NotProton UI toggle definition
+├── scripts/
+│   ├── install.sh                       # Installs plugin into NotProton
+│   └── uninstall.sh                     # Removes plugin from NotProton
+└── src/
+    └── d3dmetal_apple7.mm               # D3DMetal in-memory CheckFeatureSupport & PSO logger hook
+```
+
+## License
+
+Released under the [MIT License](LICENSE).

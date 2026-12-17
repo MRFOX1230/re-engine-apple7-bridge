@@ -1,0 +1,22 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  macos-build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build universal Mach-O plugin
+        run: make all
+
+      - name: Verify universal architectures and code signature
+        run: |
+          file build/d3dmetal-apple7.dylib
+          lipo -archs build/d3dmetal-apple7.dylib | grep -q "x86_64"
+          lipo -archs build/d3dmetal-apple7.dylib | grep -q "arm64"
+          codesign -v build/d3dmetal-apple7.dylib
