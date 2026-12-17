@@ -29,10 +29,24 @@ jobs:
             dist/RE-Engine-Apple7-Bridge.pkg
             dist/RE-Engine-Apple7-Bridge-macOS.zip
 
+      - name: Extract Release Notes from CHANGELOG.md
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          awk -v ver="$VER" '
+            $0 ~ "^## \\[" ver "\\]" { found=1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md > dist/release_notes.md
+          if [ ! -s dist/release_notes.md ]; then
+            git log -n 5 --pretty=format:"- %s (%h)" > dist/release_notes.md
+          fi
+
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          body_path: dist/release_notes.md
           generate_release_notes: true
           files: |
             dist/RE-Engine-Apple7-Bridge.pkg
