@@ -142,14 +142,6 @@ DYLD_INSERT_LIBRARIES="/path/to/build/d3dmetal-apple7.dylib" CX_GRAPHICS_BACKEND
 
 ---
 
-## In-Game Recommendations (RE Engine on M1)
-
-* **HDR / Brightness:** RE Engine's HDR calibration on macOS EDR displays can overexpose bright indoor scenes (such as the white lunar chamber in *Pragmata Sketchbook*). Disable HDR or lower brightness/gamma in Display Options if highlights look washed out.
-* **Upscaling:** Enable **FSR 3 (Quality / Balanced)** in Graphics Options to reduce GPU load on M1-series chips.
-* **Ray Tracing:** Keep **Ray Tracing OFF** on Apple7 GPUs.
-
----
-
 ## Uninstallation
 
 Double-click **`Uninstall.command`** in Finder, or run from Terminal:
