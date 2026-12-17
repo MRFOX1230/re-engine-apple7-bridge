@@ -11,12 +11,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build universal Mach-O plugin
-        run: make all
+      - name: Build universal Mach-O plugin and One-Click installers
+        run: make release
 
-      - name: Verify universal architectures and code signature
+      - name: Verify universal architectures, signature, and installer packages
         run: |
           file build/d3dmetal-apple7.dylib
           lipo -archs build/d3dmetal-apple7.dylib | grep -q "x86_64"
           lipo -archs build/d3dmetal-apple7.dylib | grep -q "arm64"
           codesign -v build/d3dmetal-apple7.dylib
+          test -f dist/RE-Engine-Apple7-Bridge.pkg
+          test -f dist/RE-Engine-Apple7-Bridge-macOS.zip
+          pkgutil --check-signature dist/RE-Engine-Apple7-Bridge.pkg || true

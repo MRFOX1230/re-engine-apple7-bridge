@@ -81,25 +81,43 @@ The bridge natively supports both **CrossOver 26.3** and **CrossOver 27+ (Previe
 ## Prerequisites
 
 * **macOS 15.0+** on Apple Silicon (M1 / M1 Pro / M1 Max / M1 Ultra)
-* **Xcode Command Line Tools** (`clang++`, `codesign`) — no third-party compilers required
 * **CrossOver 26.3 (`D3DMetal 3.0`)** or **CrossOver Preview 27+ (`D3DMetal 4.0b3+`, recommended)** paired with **NotProton** (`notproton-26.3` or `notproton-fex-rosetta-*`)
-  * *Note:* While the `CheckFeatureSupport` bridge works on both CrossOver 26.3 (`D3DMetal 3.0`, Shader Model 6.6) and CrossOver 27+ (`D3DMetal 4.0b3+`, Shader Model 6.8 + Metal 4 backend), `D3DMetal 4.0b3+` is strongly recommended for newer RE Engine titles due to native Enhanced Barriers, Metal 4 optimizations, and upstream Media Foundation video stability fixes.
+* *(Only when building from source)*: **Xcode Command Line Tools** (`clang++`, `codesign`) — prebuilt `.pkg` and `.zip` releases require **no compiler**.
 
 ---
 
-## Build & Installation
+## One-Click Installation
 
-### Automatic NotProton Install
-Compiles the universal (`x86_64` + `arm64`) `d3dmetal-apple7.dylib` and installs the NotProton plugin configuration into `~/Library/Application Support/notproton/plugins`:
+The installer automatically deploys `d3dmetal-apple7.dylib` + `87-d3dmetal-apple7.conf` into `~/Library/Application Support/notproton/plugins`, clears macOS quarantine flags, backs up and updates your Steam game launch options (`NOTPROTON_D3DMETAL_APPLE7=1`) and optimal NotProton runner for detected RE Engine titles (`4003800`, `3357650`, `3764200`), and restarts Steam cleanly if it is open.
+
+### Option 1: Native macOS `.pkg` Installer (Recommended for End Users)
+1. Download **`RE-Engine-Apple7-Bridge.pkg`** from the latest **GitHub Release**.
+2. Double-click `RE-Engine-Apple7-Bridge.pkg` (or right-click -> **Open** if Gatekeeper prompts) and complete the standard macOS Installer wizard.
+
+### Option 2: Finder Double-Click (`Install.command`)
+1. Download and extract **`RE-Engine-Apple7-Bridge-macOS.zip`** from Releases (or clone this repository).
+2. Double-click **`Install.command`** in Finder and click **Install** in the confirmation dialog.
+
+---
+
+## Build from Source & Packaging
+
+Build and install from Terminal (auto-configures Steam and restarts it if running):
 
 ```bash
 make install
 ```
 
-Restart **Steam** after installing. In Steam, select a runner shipping **D3DMetal 4.0b3+** (e.g. `notproton-fex-rosetta-41073`) and enable the **RE Engine / D3DMetal Apple7 (M1) Bridge** toggle—or set the launch options manually:
+Install plugin files only without restarting or modifying Steam VDF configs:
 
 ```bash
-NOTPROTON_D3DMETAL_APPLE7=1 WINEMSYNC=1 D3DM_ENABLE_METALFX=1 CX_GRAPHICS_BACKEND=d3dmetal %command%
+make install-plugin
+```
+
+Build redistributable one-click release artifacts (`dist/RE-Engine-Apple7-Bridge.pkg` and `dist/RE-Engine-Apple7-Bridge-macOS.zip`):
+
+```bash
+make pkg
 ```
 
 ### Standalone CrossOver / Wine Usage (Without NotProton)
@@ -131,6 +149,8 @@ DYLD_INSERT_LIBRARIES="/path/to/build/d3dmetal-apple7.dylib" CX_GRAPHICS_BACKEND
 
 ## Uninstallation
 
+Double-click **`Uninstall.command`** in Finder, or run from Terminal:
+
 ```bash
 make uninstall
 ```
@@ -141,17 +161,23 @@ make uninstall
 
 ```text
 .
-├── .github/workflows/build.yml          # macOS CI workflow (builds & verifies universal dylib)
+├── .github/workflows/
+│   ├── build.yml                        # CI verification for universal dylib & 1-click packages
+│   └── release.yml                      # Automated GitHub Release publisher (.pkg & .zip)
+├── Install.command                      # One-click Finder GUI installer
+├── Uninstall.command                    # One-click Finder GUI uninstaller
 ├── LICENSE                              # MIT License
-├── Makefile                             # Zero-dependency Xcode Clang universal Mach-O build
+├── Makefile                             # Build, install, and macOS .pkg/.zip packaging targets
 ├── README.md                            # Documentation
 ├── notproton/plugins/
 │   └── 87-d3dmetal-apple7.conf          # NotProton UI toggle definition
 ├── scripts/
-│   ├── install.sh                       # Installs plugin into NotProton
-│   └── uninstall.sh                     # Removes plugin from NotProton
+│   ├── build_release.sh                 # Builds dist/RE-Engine-Apple7-Bridge.pkg & .zip
+│   ├── configure_steam.py               # Safe VDF auto-patcher for Steam LaunchOptions & runner
+│   ├── install.sh                       # CLI / GUI installer engine
+│   └── uninstall.sh                     # CLI / GUI uninstaller engine
 └── src/
-    └── d3dmetal_apple7.mm               # D3DMetal in-memory CheckFeatureSupport & PSO logger hook
+    └── d3dmetal_apple7.mm               # D3DMetal 3.x & 4.x in-memory CheckFeatureSupport hook
 ```
 
 ## License

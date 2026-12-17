@@ -1,0 +1,39 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build One-Click macOS .pkg and .zip
+        env:
+          VERSION: ${{ github.ref_name != '' && github.ref_name || '1.0.0' }}
+        run: |
+          VERSION="${VERSION#v}" ./scripts/build_release.sh
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: RE-Engine-Apple7-Bridge-macOS
+          path: |
+            dist/RE-Engine-Apple7-Bridge.pkg
+            dist/RE-Engine-Apple7-Bridge-macOS.zip
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/RE-Engine-Apple7-Bridge.pkg
+            dist/RE-Engine-Apple7-Bridge-macOS.zip

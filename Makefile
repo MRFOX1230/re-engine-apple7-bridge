@@ -6,7 +6,7 @@ LDFLAGS := -dynamiclib -framework Foundation -framework Metal
 BUILD_DIR := build
 TARGET := $(BUILD_DIR)/d3dmetal-apple7.dylib
 
-.PHONY: all install uninstall clean
+.PHONY: all install install-plugin release pkg uninstall clean
 
 all: $(TARGET)
 
@@ -18,8 +18,14 @@ $(TARGET): src/d3dmetal_apple7.mm
 install: $(TARGET)
 	./scripts/install.sh
 
+install-plugin: $(TARGET)
+	./scripts/install.sh --no-steam
+
+release pkg: $(TARGET)
+	./scripts/build_release.sh
+
 uninstall:
 	./scripts/uninstall.sh
 
 clean:
-	rm -rf $(BUILD_DIR)
+	rm -rf $(BUILD_DIR) dist

@@ -1,7 +1,10 @@
-# Build artifacts
+# Build & release artifacts
 build/
+dist/
 *.o
 *.dylib
+*.pkg
+*.zip
 
 # macOS metadata
 .DS_Store
