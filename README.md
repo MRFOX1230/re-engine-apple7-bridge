@@ -81,7 +81,8 @@ The bridge natively supports both **CrossOver 26.3** and **CrossOver 27+ (Previe
 
 ## Prerequisites
 
-* **macOS 15.0+** on Apple Silicon (M1 / M1 Pro / M1 Max / M1 Ultra)
+* **macOS 26.0+** on Apple Silicon (M1 / M1 Pro / M1 Max / M1 Ultra)
+* **Native macOS Steam client** + **NotProton** installed on macOS. NotProton is what unlocks the **Properties → Compatibility** tab in the native macOS Steam app — without it, Steam hides the tab completely. (You do *not* run Windows Steam inside a bottle.)
 * **CrossOver 26.3 (`D3DMetal 3.0`)** or **CrossOver Preview 27+ (`D3DMetal 4.0b3+`, recommended)** paired with **NotProton** (`notproton-fex-*` on `20261211+` / `41428+`, `notproton-fex-rosetta-*`, or `notproton-26.3`)
 * *(Only when building from source)*: **Xcode Command Line Tools** (`clang++`, `codesign`) — prebuilt `.pkg` and `.zip` releases require **no compiler**.
 
@@ -94,7 +95,9 @@ The installer automatically deploys `d3dmetal-apple7.dylib` + `87-d3dmetal-apple
 ### Option 1: Native macOS `.pkg` Installer (Recommended for End Users)
 1. Download **`RE-Engine-Apple7-Bridge.pkg`** from the latest **GitHub Release**.
 2. Double-click `RE-Engine-Apple7-Bridge.pkg` (or right-click -> **Open** if Gatekeeper prompts) and complete the standard macOS Installer wizard.
-3. In Steam, open the game's **Properties -> Compatibility**, select a NotProton runner shipping **D3DMetal 4.0b3+** (e.g. `CrossOver 2026 12 11-ARM64 - FEX` or `Rosetta`), and make sure the **RE Engine / D3DMetal Apple7 (M1) Bridge** toggle is enabled.
+3. In the native macOS Steam app, right-click the game → **Properties → Compatibility**:
+   - Check **Force the use of a specific Steam Play compatibility tool** and select a NotProton runner shipping **D3DMetal 4.0b3+** (e.g. `CrossOver 2026 12 11-ARM64 - FEX` or `Rosetta`).
+   - Under **GRAPHICS**, make sure the **RE Engine / D3DMetal Apple7 (M1) Bridge** toggle is enabled.
 
 ### Option 2: Finder Double-Click (`Install.command`)
 1. Download and extract **`RE-Engine-Apple7-Bridge-macOS.zip`** from Releases (or clone this repository).
